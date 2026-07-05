@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MalaPata — Tablero Admin</title>
+  <link rel="stylesheet" href="/hipodromo.css"/>
+</head>
+<body>
+  <script src="/utilesVista.js"></script>
+
+  <header class="topbar">
+    <div class="topbar-brand">🏇 MalaPata</div>
+    <div class="topbar-user">
+      <span id="nombreAdmin" class="user-name">—</span>
+      <button id="btnLogout" class="btn-logout">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="main-container">
+
+    <div class="tablero-header card">
+      <div class="tablero-header-titulo">
+        <h1 class="tablero-titulo">Tablero de Control</h1>
+        <p class="tablero-subtitulo">Resumen general de la jornada seleccionada</p>
+      </div>
+      <div class="jornada-nav-inline">
+        <button id="btnJornadaAnterior" class="btn-nav">◀</button>
+        <div class="jornada-info">
+          <span class="jornada-label">JORNADA</span>
+          <span id="jornadaFecha" class="jornada-fecha">—</span>
+        </div>
+        <button id="btnJornadaSiguiente" class="btn-nav">▶</button>
+      </div>
+    </div>
+
+    <p id="mensajeTablero" class="mensaje" aria-live="polite"></p>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-valor" id="kpiTotalApostado">$0</div><div class="kpi-label">Total Apostado</div></div>
+      <div class="kpi-card"><div class="kpi-valor" id="kpiTotalPagado">$0</div><div class="kpi-label">Total Pagado</div></div>
+      <div class="kpi-card"><div class="kpi-valor" id="kpiComisiones">$0</div><div class="kpi-label">Comisiones</div></div>
+      <div class="kpi-card"><div class="kpi-valor" id="kpiBalance">$0</div><div class="kpi-label">Balance General</div></div>
+      <div class="kpi-card"><div class="kpi-valor" id="kpiTotalCarreras">0</div><div class="kpi-label">Carreras Totales</div></div>
+      <div class="kpi-card"><div class="kpi-valor" id="kpiFinalizadas">0</div><div class="kpi-label">Finalizadas</div></div>
+      <div class="kpi-card"><div class="kpi-valor" id="kpiFaltanCorrer">0</div><div class="kpi-label">Faltan Correr</div></div>
+    </div>
+
+    <section class="card">
+      <div class="card-title-row">
+        <h2 class="card-title">✅ Carreras Finalizadas</h2>
+        <span id="contadorFinalizadas" class="contador-badge"></span>
+      </div>
+      <div id="tablaFinalizadas" class="tabla-container"><p class="sin-datos">—</p></div>
+    </section>
+
+    <section class="card">
+      <div class="card-title-row">
+        <h2 class="card-title">⏳ Próximas Carreras</h2>
+        <span id="contadorProximas" class="contador-badge"></span>
+      </div>
+      <div id="tablaProximas" class="tabla-container"><p class="sin-datos">—</p></div>
+    </section>
+
+    <section id="panelGestionar" class="card hidden">
+      <div class="gestion-header">
+        <div class="gestion-header-info">
+          <span id="gestionNumero" class="gestion-numero">—</span>
+          <div>
+            <div id="gestionNombre" class="gestion-nombre">—</div>
+            <span id="gestionEstadoBadge" class="badge">—</span>
+          </div>
+        </div>
+        <div class="gestion-total">
+          <div class="gestion-total-label">TOTAL APOSTADO</div>
+          <div id="gestionTotal" class="gestion-total-valor">$0</div>
+        </div>
+      </div>
+
+      <div class="gestion-acciones">
+        <button id="btnAbrir"  class="btn-accion btn-verde">▶ Abrir Carrera</button>
+        <button id="btnCerrar" class="btn-accion btn-amarillo">■ Cerrar Carrera</button>
+        <span class="gestion-sep">Finalizar carrera con ganador:</span>
+      </div>
+
+      <div class="gestion-finalizar-row">
+        <label>Seleccionar caballo ganador:</label>
+        <select id="selectGanador" class="select-ganador"><option value="">— Elegir caballo —</option></select>
+        <button id="btnFinalizar" class="btn-accion btn-rojo">🏆 Finalizar Carrera y Pagar</button>
+        <span class="gestion-aviso">⚠ Esta acción pagará automáticamente a todos los jugadores que apostaron al ganador.</span>
+      </div>
+
+      <h3 class="caballos-titulo">🐎 Caballos Participantes</h3>
+      <div id="tablaGestion" class="tabla-container"><p class="sin-datos">—</p></div>
+
+      <button id="btnVolverTablero" class="btn-secondary" style="margin-top:1rem">← Volver al tablero</button>
+    </section>
+
+  </main>
+
+  <script type="module">
+    import dispatcher from '/CommandDispatcher.js';
+    import SSECommandDispatcher from '/SSECommandDispatcher.js';
+
+    const nombreAdmin         = document.getElementById('nombreAdmin');
+    const jornadaFecha        = document.getElementById('jornadaFecha');
+    const btnLogout           = document.getElementById('btnLogout');
+    const btnJornadaAnterior  = document.getElementById('btnJornadaAnterior');
+    const btnJornadaSiguiente = document.getElementById('btnJornadaSiguiente');
+    const tablaFinalizadas    = document.getElementById('tablaFinalizadas');
+    const tablaProximas       = document.getElementById('tablaProximas');
+    const contadorFinalizadas = document.getElementById('contadorFinalizadas');
+    const contadorProximas    = document.getElementById('contadorProximas');
+    const panelGestionar      = document.getElementById('panelGestionar');
+    const tablaGestion        = document.getElementById('tablaGestion');
+    const selectGanador       = document.getElementById('selectGanador');
+    const btnAbrir            = document.getElementById('btnAbrir');
+    const btnCerrar           = document.getElementById('btnCerrar');
+    const btnFinalizar        = document.getElementById('btnFinalizar');
+    const btnVolverTablero    = document.getElementById('btnVolverTablero');
+    const mensajeTablero      = document.getElementById('mensajeTablero');
+
+    let enPanelGestion   = false;
+    let hayMensajeActivo = false;
+    let timeoutMensaje   = null;
+
+    // ── Mensajes ──
+    function mostrarMensajeTablero(texto) {
+      hayMensajeActivo = true;
+      mensajeTablero.textContent = texto;
+      mensajeTablero.className = 'mensaje mensaje--error mensaje--visible';
+      if (timeoutMensaje) clearTimeout(timeoutMensaje);
+      timeoutMensaje = setTimeout(() => {
+        mensajeTablero.textContent = '';
+        mensajeTablero.className = 'mensaje';
+        hayMensajeActivo = false;
+      }, 4000);
+    }
+
+    function mostrarMensajeGestion(texto) {
+      hayMensajeActivo = true;
+      let msgEl = document.getElementById('mensajeGestion');
+      if (!msgEl) {
+        msgEl = document.createElement('p');
+        msgEl.id = 'mensajeGestion';
+        panelGestionar.insertBefore(msgEl, panelGestionar.querySelector('.gestion-acciones'));
+      }
+      msgEl.textContent = texto;
+      msgEl.className = 'mensaje mensaje--error mensaje--visible';
+      if (timeoutMensaje) clearTimeout(timeoutMensaje);
+      timeoutMensaje = setTimeout(() => {
+        msgEl.textContent = '';
+        msgEl.className = 'mensaje';
+        hayMensajeActivo = false;
+      }, 4000);
+    }
+
+    function mostrarMensaje(texto) {
+      if (enPanelGestion) mostrarMensajeGestion(texto);
+      else mostrarMensajeTablero(texto);
+    }
+
+    // ── Vista ──
+    const view = dispatcher.registerView('tableroAdmin', {
+      urlInicio: '/admin/iniciar',
+      urlCierre: '/admin/salir',
+      onError:     () => window.location.href = '/loginAdmin.html',
+      onException: (msg) => mostrarMensaje(msg)
+    });
+
+    view.handler('nombreAdmin',    (nombre)  => { nombreAdmin.textContent = nombre; });
+    view.handler('tableroJornada', (jornada) => { mostrarTablero(jornada); mostrarPanelTablero(); });
+    view.handler('datosCarrera',   (carrera) => { mostrarPanelGestionar(carrera); });
+    view.handler('mensajeError',   (msg)     => mostrarMensaje(msg));
+
+    dispatcher.startView(view);
+
+    // ── SSE ──
+    function sseCerrado() {
+      window.location.href = '/loginAdmin.html';
+    }
+
+    const sseConnection = new SSECommandDispatcher('/admin/conectar', dispatcher, () => {
+      fetch('/admin/logout', { method: 'POST', credentials: 'include' })
+        .finally(() => { window.location.href = '/loginAdmin.html'; });
+      });
+
+    btnLogout.addEventListener('click', async () => {
+      sseConnection.disconnect();
+      dispatcher.finishView(view);
+      await fetch('/admin/logout', { method: 'POST', credentials: 'include' });
+      window.location.href = '/loginAdmin.html';
+    });
+
+    btnJornadaAnterior.addEventListener('click',  () => dispatcher.submit('/admin/jornada/anterior'));
+    btnJornadaSiguiente.addEventListener('click', () => dispatcher.submit('/admin/jornada/siguiente'));
+    btnAbrir.addEventListener('click',   () => dispatcher.submit('/admin/carrera/abrir'));
+    btnCerrar.addEventListener('click',  () => dispatcher.submit('/admin/carrera/cerrar'));
+    btnVolverTablero.addEventListener('click', () => dispatcher.submit('/admin/iniciar'));
+
+    btnFinalizar.addEventListener('click', () => {
+      const numeroRegistro = selectGanador.value;
+      if (!numeroRegistro) { mostrarMensaje('Debe indicar el caballo ganador de la carrera'); return; }
+      dispatcher.submit('/admin/carrera/finalizar', { numeroRegistroGanador: numeroRegistro });
+    });
+
+    // ── Renderizado tablero ──
+    function mostrarTablero(j) {
+      jornadaFecha.textContent = j.fecha;
+      document.getElementById('kpiTotalApostado').textContent = '$' + fmt(j.totalApostado);
+      document.getElementById('kpiTotalPagado').textContent   = '$' + fmt(j.totalPagado);
+      document.getElementById('kpiComisiones').textContent    = '$' + fmt(j.comisiones);
+      document.getElementById('kpiBalance').textContent       = '$' + fmt(j.balance);
+      document.getElementById('kpiTotalCarreras').textContent = j.totalCarreras;
+      document.getElementById('kpiFinalizadas').textContent   = j.carrerasFinalizadas;
+      document.getElementById('kpiFaltanCorrer').textContent  = j.carrerasPorCorrer;
+
+      contadorFinalizadas.textContent = j.carrerasFinalizadas + ' CARRERAS';
+      contadorProximas.textContent    = j.carrerasPorCorrer + ' PENDIENTES';
+
+      if (j.finalizadas && j.finalizadas.length > 0) {
+        tablaFinalizadas.innerHTML = renderTablaFinalizadas(j.finalizadas);
+      } else {
+        tablaFinalizadas.innerHTML = '<p class="sin-datos">No hay carreras finalizadas.</p>';
+      }
+
+      if (j.proximas && j.proximas.length > 0) {
+        tablaProximas.innerHTML = renderTablaProximas(j.proximas);
+        tablaProximas.querySelectorAll('.btn-gestionar').forEach(btn => {
+          btn.addEventListener('click', () => {
+            dispatcher.submit('/admin/carrera/seleccionar', { carreraId: parseInt(btn.dataset.id) });
+          });
+        });
+      } else {
+        tablaProximas.innerHTML = '<p class="sin-datos">No hay carreras próximas.</p>';
+      }
+    }
+
+    function renderTablaFinalizadas(carreras) {
+      let html = `<table><thead><tr>
+        <th>N°</th><th>Hora Fin.</th><th>Caballos</th>
+        <th>Total Apostado</th><th>Total Pagado</th><th>Caballo Ganador</th><th>Dividendo Final</th>
+      </tr></thead><tbody>`;
+      carreras.forEach(c => {
+        html += `<tr>
+          <td>${c.numero}</td>
+          <td>${c.horaFinalizacion}</td>
+          <td>${c.cantidadCaballos}</td>
+          <td>$${fmt(c.totalApostado)}</td>
+          <td>$${fmt(c.totalPagado)}</td>
+          <td>🏆 ${c.caballoGanador}</td>
+          <td>$ ${c.dividendoFinalGanador}</td>
+        </tr>`;
+      });
+      html += '</tbody></table>';
+      return html;
+    }
+
+    function renderTablaProximas(carreras) {
+      let html = `<table><thead><tr>
+        <th>N°</th><th>Estado</th><th>Caballos</th>
+        <th>Total Apostado</th><th>Apuestas</th><th>Acción</th>
+      </tr></thead><tbody>`;
+      carreras.forEach(c => {
+        html += `<tr>
+          <td>${c.numero}</td>
+          <td><span class="badge badge--${c.estado.toLowerCase()}">${c.estado}</span></td>
+          <td>${c.cantidadCaballos}</td>
+          <td>$${fmt(c.totalApostado)}</td>
+          <td>${c.cantidadApuestas}</td>
+          <td><button class="btn-gestionar btn-accion btn-azul" data-id="${c.id}">Gestionar</button></td>
+        </tr>`;
+      });
+      html += '</tbody></table>';
+      return html;
+    }
+
+    // ── Panel gestionar ──
+    function mostrarPanelGestionar(carrera) {
+      enPanelGestion = true;
+      document.querySelectorAll('.main-container > section:not(#panelGestionar), .kpi-grid, .tablero-header, #mensajeTablero').forEach(el => el.classList.add('hidden'));
+      panelGestionar.classList.remove('hidden');
+
+      document.getElementById('gestionNumero').textContent = carrera.numero;
+      document.getElementById('gestionNombre').textContent = carrera.nombre;
+      document.getElementById('gestionTotal').textContent  = '$' + fmt(carrera.totalApostado);
+      const badge = document.getElementById('gestionEstadoBadge');
+      badge.textContent = carrera.estado;
+      badge.className   = `badge badge--${carrera.estado.toLowerCase()}`;
+
+      selectGanador.innerHTML = '<option value="">— Elegir caballo ganador —</option>';
+      carrera.registros.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r.numero;
+        opt.textContent = `N°${r.numero} — ${r.nombreCaballo} (div: ${r.dividendo})`;
+        selectGanador.appendChild(opt);
+      });
+
+      tablaGestion.innerHTML = renderTablaRegistros(carrera.registros);
+    }
+
+    function renderTablaRegistros(registros) {
+      let html = `<table><thead><tr>
+        <th>N°</th><th>Nombre del Caballo</th><th>Dividendo Actual</th><th>Total Apostado</th><th>Cantidad de Apuestas</th>
+      </tr></thead><tbody>`;
+      registros.forEach(r => {
+        html += `<tr>
+          <td>${r.numero}</td>
+          <td>${r.nombreCaballo}</td>
+          <td>$ ${r.dividendo}</td>
+          <td>$${fmt(r.totalApostado)}</td>
+          <td>${r.cantidadApuestas}</td>
+        </tr>`;
+      });
+      html += '</tbody></table>';
+      return html;
+    }
+
+    function mostrarPanelTablero() {
+      enPanelGestion = false;
+      panelGestionar.classList.add('hidden');
+      document.querySelectorAll('.main-container > section:not(#panelGestionar), .kpi-grid, .tablero-header, #mensajeTablero').forEach(el => el.classList.remove('hidden'));
+    }
+
+    function fmt(n) {
+      return Number(n).toLocaleString('es-UY', { minimumFractionDigits: 0 });
+    }
+  </script>
+</body>
+</html>

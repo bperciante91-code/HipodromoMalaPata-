@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MalaPata — Mi Cuenta</title>
+  <link rel="stylesheet" href="/hipodromo.css"/>
+</head>
+<body class="body-dark">
+  <script src="/utilesVista.js"></script>
+
+  <header class="topbar topbar--dark">
+    <div class="topbar-brand">🎯 MalaPata</div>
+    <div class="topbar-user">
+      <span id="saldoHeader" class="saldo-badge">$—</span>
+      <span id="nombreJugadorHeader" class="user-name">—</span>
+      <button id="btnLogout" class="btn-logout">⬡ Cerrar sesión</button>
+    </div>
+  </header>
+
+  <!-- Tablero principal -->
+  <main id="panelTablero" class="main-container">
+
+    <div class="jugador-banner">
+      <div class="jugador-banner-info">
+        <div class="jugador-banner-label">JUGADOR</div>
+        <div class="jugador-banner-nombre" id="kpiNombre">—</div>
+      </div>
+      <div class="jugador-banner-stat">
+        <div class="jugador-banner-label">SALDO ACTUAL</div>
+        <div class="jugador-banner-valor gold" id="kpiSaldo">$0</div>
+      </div>
+      <div class="jugador-banner-stat">
+        <div class="jugador-banner-label">TOTAL APOSTADO</div>
+        <div class="jugador-banner-valor" id="kpiTotalApostado">$0</div>
+      </div>
+      <div class="jugador-banner-stat">
+        <div class="jugador-banner-label">TOTAL GANADO</div>
+        <div class="jugador-banner-valor gold" id="kpiTotalGanado">$0</div>
+      </div>
+    </div>
+
+    <section class="card card--dark">
+      <h2 class="card-title">🏁 Carreras Disponibles para Apostar</h2>
+      <div id="carrerasContainer" class="carreras-grid"></div>
+    </section>
+
+    <section class="card card--dark">
+      <h2 class="card-title">🎫 Tipos de Apuesta <span class="disponibles-label">disponibles</span></h2>
+      <div id="modalidadesContainer" class="modalidades-row"></div>
+    </section>
+
+    <section class="card card--dark">
+      <h2 class="card-title">📋 Mis Apuestas</h2>
+      <div id="tablaApuestas" class="tabla-container"></div>
+    </section>
+
+  </main>
+
+  <!-- Panel confirmar apuesta -->
+  <main id="panelConfirmar" class="main-container hidden">
+    <div class="card card--dark confirmar-card">
+      <h2 class="card-title gold">🪙 Confirmar Apuesta</h2>
+      <p class="confirmar-subtitulo">Revisá los detalles antes de confirmar. Esta operación descontará el monto de tu saldo.</p>
+      <div class="confirmar-grid">
+        <div class="confirmar-row"><span class="confirmar-label">N° de Carrera</span>           <span id="cNumCarrera" class="confirmar-valor">—</span></div>
+        <div class="confirmar-row"><span class="confirmar-label">Caballo</span>                  <span id="cCaballo"    class="confirmar-valor">—</span></div>
+        <div class="confirmar-row"><span class="confirmar-label">Tipo de Apuesta</span>          <span id="cTipo"       class="confirmar-valor">—</span></div>
+        <div class="confirmar-row"><span class="confirmar-label">Dividendo Actual</span>         <span id="cDividendo"  class="confirmar-valor">—</span></div>
+        <div class="confirmar-row"><span class="confirmar-label">Monto Apostado</span>           <span id="cMonto"      class="confirmar-valor">—</span></div>
+        <div class="confirmar-row"><span class="confirmar-label">Monto a debitar del saldo</span><span id="cDebitar"    class="confirmar-valor">—</span></div>
+      </div>
+      <div class="confirmar-ganancia">
+        <div class="ganancia-label">🏆 COBRARÍAS SI EL CABALLO GANA</div>
+        <div id="cGanancia" class="ganancia-monto">$—</div>
+        <div class="ganancia-nota">Cálculo realizado en base al dividendo actual. El monto final puede variar.</div>
+      </div>
+      <div class="form-group">
+        <label for="passwordConfirm">🔒 INGRESAR CONTRASEÑA</label>
+        <input type="password" id="passwordConfirm" placeholder="Contraseña"/>
+      </div>
+      <p id="mensajeConfirmar" class="mensaje" aria-live="polite"></p>
+      <div class="confirmar-botones">
+        <button id="btnConfirmar" class="btn-primary btn-gold">✅ Confirmar Apuesta</button>
+        <button id="btnDescartar" class="btn-secondary">✗ Descartar Apuesta</button>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import dispatcher from '/CommandDispatcher.js';
+    import SSECommandDispatcher from '/SSECommandDispatcher.js';
+
+    const kpiNombre           = document.getElementById('kpiNombre');
+    const kpiSaldo            = document.getElementById('kpiSaldo');
+    const kpiTotalApostado    = document.getElementById('kpiTotalApostado');
+    const kpiTotalGanado      = document.getElementById('kpiTotalGanado');
+    const saldoHeader         = document.getElementById('saldoHeader');
+    const nombreJugadorHeader = document.getElementById('nombreJugadorHeader');
+    const carrerasContainer   = document.getElementById('carrerasContainer');
+    const modalidadesContainer= document.getElementById('modalidadesContainer');
+    const tablaApuestas       = document.getElementById('tablaApuestas');
+    const panelTablero        = document.getElementById('panelTablero');
+    const panelConfirmar      = document.getElementById('panelConfirmar');
+    const btnLogout           = document.getElementById('btnLogout');
+    const passwordConfirm     = document.getElementById('passwordConfirm');
+    const btnConfirmar        = document.getElementById('btnConfirmar');
+    const btnDescartar        = document.getElementById('btnDescartar');
+    const mensajeConfirmar    = document.getElementById('mensajeConfirmar');
+
+    let modalidadSeleccionada = null;
+    let enPanelConfirmar      = false;
+    let carrerasCache         = [];
+
+    // ── Vista ──
+    const view = dispatcher.registerView('tableroJugador', {
+      urlInicio: '/jugador/iniciar',
+      urlCierre: '/jugador/salir',
+      onError:     () => window.location.href = '/loginJugador.html',
+      onException: (msg) => mostrarError(msg)
+    });
+
+    view.handler('datosJugador', (datos) => {
+      kpiNombre.textContent           = datos.nombreCompleto;
+      kpiSaldo.textContent            = '$' + fmt(datos.saldo);
+      kpiTotalApostado.textContent    = '$' + fmt(datos.totalApostado);
+      kpiTotalGanado.textContent      = '$' + fmt(datos.totalGanado);
+      saldoHeader.textContent         = '$' + fmt(datos.saldo);
+      nombreJugadorHeader.textContent = datos.nombreCompleto;
+      if (enPanelConfirmar) mostrarPanelTablero();
+    });
+
+    view.handler('carrerasDisponibles', (carreras) => { renderCarreras(carreras); });
+    view.handler('mensajeCarreras',     (msg)      => { carrerasContainer.innerHTML = `<p class="sin-datos">${msg}</p>`; });
+    view.handler('modalidades',         (mods)     => { renderModalidades(mods); });
+    view.handler('misApuestas',         (apuestas) => { renderApuestas(apuestas); });
+    view.handler('confirmacionApuesta', (conf)     => { mostrarPanelConfirmar(conf); });
+    view.handler('mensajeError',        (msg)      => { mostrarError(msg); });
+
+    dispatcher.startView(view);
+
+    // ── SSE ──
+    function sseCerrado() {
+      window.location.href = '/loginJugador.html';
+    }
+
+    const sseConnection = new SSECommandDispatcher('/jugador/conectar', dispatcher, () => {
+      fetch('/jugador/logout', { method: 'POST', credentials: 'include' })
+        .finally(() => { window.location.href = '/loginJugador.html'; });
+      });
+
+    btnLogout.addEventListener('click', async () => {
+      sseConnection.disconnect();
+      dispatcher.finishView(view);
+      await fetch('/jugador/logout', { method: 'POST', credentials: 'include' });
+      window.location.href = '/loginJugador.html';
+    });
+
+    btnConfirmar.addEventListener('click', () => {
+      limpiarMensajeConfirmar();
+      dispatcher.submit('/jugador/apuesta/confirmar', { password: passwordConfirm.value });
+    });
+
+    btnDescartar.addEventListener('click', () => {
+      dispatcher.submit('/jugador/apuesta/descartar');
+    });
+
+    // Delegación de eventos para botón Apostar
+    carrerasContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('.btn-apostar');
+      if (!btn) return;
+      const card = btn.closest('.carrera-card');
+      const carreraId = parseInt(card.dataset.carreraId);
+      const carrera = carrerasCache.find(c => c.id === carreraId);
+      if (carrera) mostrarFormApuesta(carrera, card);
+    });
+
+    // ── Renderizado carreras ──
+    function renderCarreras(carreras) {
+      carrerasCache = carreras;
+      carrerasContainer.innerHTML = '';
+      carreras.forEach(carrera => {
+        const card = document.createElement('div');
+        card.className = 'carrera-card';
+        card.dataset.carreraId = carrera.id;
+
+        let tablaHtml = '<table class="tabla-caballos"><thead><tr><th>N°</th><th>Caballo</th><th>Dividendo</th></tr></thead><tbody>';
+        carrera.registros.forEach(r => {
+          tablaHtml += `<tr><td>${r.numero}</td><td>${r.nombreCaballo}</td><td>${r.dividendo}</td></tr>`;
+        });
+        tablaHtml += '</tbody></table>';
+
+        card.innerHTML = `
+          <div class="carrera-header">
+            <span class="carrera-numero">${carrera.numero}</span>
+            <div class="carrera-header-info">
+              <span class="carrera-nombre">${carrera.nombre}</span>
+              <span class="badge badge--${carrera.estado.toLowerCase()}">${carrera.estado}</span>
+            </div>
+          </div>
+          ${tablaHtml}
+          <button class="btn-apostar btn-gold">🎯 Apostar</button>
+        `;
+        carrerasContainer.appendChild(card);
+      });
+    }
+
+    // ── Formulario apuesta inline ──
+    function mostrarFormApuesta(carrera, card) {
+      document.querySelectorAll('.form-apuesta-inline').forEach(f => f.remove());
+
+      const form = document.createElement('div');
+      form.className = 'form-apuesta-inline';
+
+      let optsHtml = '<option value="">— Elegir caballo —</option>';
+      carrera.registros.forEach(r => {
+        optsHtml += `<option value="${r.numero}">N°${r.numero} — ${r.nombreCaballo} (div: ${r.dividendo})</option>`;
+      });
+
+      form.innerHTML = `
+        <div class="form-group">
+          <label>Caballo</label>
+          <select class="select-caballo select-ganador">${optsHtml}</select>
+        </div>
+        <div class="form-group">
+          <label>Monto</label>
+          <input type="number" class="input-monto" placeholder="Ej: 500" min="1"/>
+        </div>
+        <div class="form-apuesta-botones">
+          <button class="btn-accion btn-verde btn-continuar">Continuar →</button>
+          <button class="btn-secondary btn-cancelar">Cancelar</button>
+        </div>
+      `;
+
+      card.appendChild(form);
+
+      form.querySelector('.btn-cancelar').addEventListener('click', () => form.remove());
+
+      form.querySelector('.btn-continuar').addEventListener('click', () => {
+        const registroNum = form.querySelector('.select-caballo').value;
+        const monto       = form.querySelector('.input-monto').value;
+        if (!registroNum)                                 { mostrarError('Seleccioná un caballo'); return; }
+        if (!monto || isNaN(monto) || Number(monto) < 1) { mostrarError('Monto inválido'); return; }
+        form.remove();
+        dispatcher.submit('/jugador/apuesta/preparar', {
+          carreraId:       carrera.id,
+          numeroRegistro:  registroNum,
+          nombreModalidad: modalidadSeleccionada,
+          monto:           monto
+        });
+      });
+    }
+
+    // ── Modalidades ──
+    function renderModalidades(mods) {
+      modalidadesContainer.innerHTML = '';
+      mods.forEach((m, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'btn-modalidad' + (idx === 0 ? ' btn-modalidad--activo' : '');
+        btn.textContent = m.nombre;
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.btn-modalidad').forEach(b => b.classList.remove('btn-modalidad--activo'));
+          btn.classList.add('btn-modalidad--activo');
+          modalidadSeleccionada = m.nombre;
+        });
+        modalidadesContainer.appendChild(btn);
+        if (idx === 0) modalidadSeleccionada = m.nombre;
+      });
+    }
+
+    // ── Apuestas ──
+    function renderApuestas(apuestas) {
+      if (!apuestas || apuestas.length === 0) {
+        tablaApuestas.innerHTML = '<p class="sin-datos">No tenés apuestas registradas.</p>';
+        return;
+      }
+      let html = `<table><thead><tr>
+        <th>Fecha</th><th>N°</th><th>Carrera</th><th>Cab.</th>
+        <th>Caballo</th><th>Monto</th><th>Tipo</th>
+        <th>Div.</th><th>Cobrado</th><th>Estado</th>
+      </tr></thead><tbody>`;
+      apuestas.forEach(a => {
+        const estadoClass = a.estado === 'FINALIZADA' ? 'badge--finalizada' : 'badge--porcorrer';
+        html += `<tr>
+          <td>${a.fecha}</td>
+          <td>${a.numeroCarrera}</td>
+          <td>${a.nombreCarrera}</td>
+          <td>${a.numeroCaballo}</td>
+          <td>${a.nombreCaballo}</td>
+          <td>$${fmt(a.montoApostado)}</td>
+          <td>${a.tipoApuesta}</td>
+          <td>${a.dividendoFinal}</td>
+          <td>$${fmt(a.montoCobrado)}</td>
+          <td><span class="badge ${estadoClass}">${a.estado}</span></td>
+        </tr>`;
+      });
+      html += '</tbody></table>';
+      tablaApuestas.innerHTML = html;
+    }
+
+    // ── Confirmación ──
+    function mostrarPanelConfirmar(conf) {
+      enPanelConfirmar = true;
+      document.getElementById('cNumCarrera').textContent = `${conf.numeroCarrera} — ${conf.nombreCarrera}`;
+      document.getElementById('cCaballo').textContent    = `N°${conf.numeroCaballo} — ${conf.nombreCaballo}`;
+      document.getElementById('cTipo').textContent       = conf.tipoApuesta;
+      document.getElementById('cDividendo').textContent  = '$ ' + conf.dividendoActual;
+      document.getElementById('cMonto').textContent      = '$ ' + fmt(conf.montoApostado);
+      document.getElementById('cDebitar').textContent    = '$ ' + fmt(conf.montoADebitar);
+      document.getElementById('cGanancia').textContent   = '$ ' + fmt(conf.montoPotencialGanancia);
+      passwordConfirm.value = '';
+      limpiarMensajeConfirmar();
+      panelTablero.classList.add('hidden');
+      panelConfirmar.classList.remove('hidden');
+    }
+
+    function mostrarPanelTablero() {
+      enPanelConfirmar = false;
+      panelConfirmar.classList.add('hidden');
+      panelTablero.classList.remove('hidden');
+    }
+
+    function limpiarMensajeConfirmar() {
+      mensajeConfirmar.textContent = '';
+      mensajeConfirmar.className = 'mensaje';
+    }
+
+    function mostrarError(texto) {
+      mensajeConfirmar.textContent = texto;
+      mensajeConfirmar.className = 'mensaje mensaje--error mensaje--visible';
+    }
+
+    function fmt(n) {
+      return Number(n).toLocaleString('es-UY', { minimumFractionDigits: 0 });
+    }
+  </script>
+</body>
+</html>
